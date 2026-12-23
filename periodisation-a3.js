@@ -27,12 +27,12 @@ function drawFit(ctx,s,w,h,vertical=false,bold=false,maxFont=7.1){
  if(size<5){ctx.restore();throw new Error('Un texte est trop long pour une impression A3 lisible : « '+s+' ». Raccourcissez-le.')}
  ctx.fillStyle=INK;ctx.textAlign='center';ctx.textBaseline='middle';lines.forEach((v,i)=>ctx.fillText(v,0,(i-(lines.length-1)/2)*size*1.12));ctx.restore();
 }
-export function drawA3(canvas,plan){
+export function drawA3(canvas,plan,logo=null){
  if(!validPlan(plan))throw Error('Données de périodisation non valides.');
  const ctx=canvas.getContext('2d');const scale=canvas.width/ptW;ctx.setTransform(scale,0,0,scale,0,0);ctx.fillStyle=WHITE;ctx.fillRect(0,0,ptW,ptH);
  const x=17,left=95,width=ptW-34,w=(width-left)/52;let y=15;
  ctx.fillStyle=NAVY;ctx.fillRect(x,y,width,29);ctx.fillStyle='#ff9b37';ctx.fillRect(x,y+26,width,3);
- ctx.fillStyle=WHITE;ctx.font='bold 14px Arial';ctx.textBaseline='middle';ctx.textAlign='left';ctx.fillText('PÉRIODISATION ANNUELLE 2026/2027',x+8,y+12);ctx.font='bold 9px Arial';ctx.textAlign='right';ctx.fillText(plan.team.slice(0,100)+'  |  '+shortDate(plan.start)+'/'+plan.start.slice(0,4)+' – '+isoAdd(plan.start,363).slice(8,10)+'/'+isoAdd(plan.start,363).slice(5,7)+'/'+isoAdd(plan.start,363).slice(0,4),x+width-8,y+12);y+=33;
+ ctx.fillStyle=WHITE;ctx.font='bold 14px Arial';ctx.textBaseline='middle';ctx.textAlign='left';if(logo){ctx.drawImage(logo,x+5,y+2,23,23)}ctx.fillText('PÉRIODISATION ANNUELLE 2026/2027',x+(logo?34:8),y+12);ctx.font='bold 9px Arial';ctx.textAlign='right';ctx.fillText(plan.team.slice(0,100)+'  |  '+shortDate(plan.start)+'/'+plan.start.slice(0,4)+' – '+isoAdd(plan.start,363).slice(8,10)+'/'+isoAdd(plan.start,363).slice(5,7)+'/'+isoAdd(plan.start,363).slice(0,4),x+width-8,y+12);y+=33;
  function rect(x0,y0,ww,hh,fill){ctx.fillStyle=fill||WHITE;ctx.fillRect(x0,y0,ww,hh);ctx.strokeStyle=LINE;ctx.lineWidth=.28;ctx.strokeRect(x0,y0,ww,hh)}
  function label(s,h,section=false){rect(x,y,left,h,section?NAVY:LIGHT);ctx.fillStyle=section?WHITE:INK;ctx.font='bold 7.3px Arial';ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(s,x+4,y+h/2)}
  function row(s,h,get,style={}){label(s,h);for(let i=0;i<52;i++){const value=get(i),xx=x+left+i*w;rect(xx,y,w,h,style.fill?.(i,value)||WHITE);ctx.save();ctx.translate(xx,y);try{drawFit(ctx,value,w,h,!!style.vertical,!!style.bold,style.font||7)}catch(e){throw Error(s+' – semaine '+(i+1)+' : '+e.message)}finally{ctx.restore()}}y+=h;}
@@ -68,4 +68,4 @@ export function jpegToA3Pdf(jpeg,pixelW,pixelH){
  const start=pos;push('xref\n0 6\n0000000000 65535 f \n'+offsets.slice(1).map(v=>String(v).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+start+'\n%%EOF\n');
  const out=new Uint8Array(pos);let off=0;for(const c of chunks){out.set(c,off);off+=c.length}return out
 }
-export function createPdf(plan){const canvas=document.createElement('canvas');canvas.width=4961;canvas.height=3508;drawA3(canvas,plan);const raw=atob(canvas.toDataURL('image/jpeg',.98).split(',')[1]);const jpeg=Uint8Array.from(raw,c=>c.charCodeAt(0));return jpegToA3Pdf(jpeg,canvas.width,canvas.height)}
+export function createPdf(plan,logo=null){const canvas=document.createElement('canvas');canvas.width=4961;canvas.height=3508;drawA3(canvas,plan,logo);const raw=atob(canvas.toDataURL('image/jpeg',.98).split(',')[1]);const jpeg=Uint8Array.from(raw,c=>c.charCodeAt(0));return jpegToA3Pdf(jpeg,canvas.width,canvas.height)}
