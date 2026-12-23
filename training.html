@@ -237,19 +237,53 @@ function splitForBox(node,text,suffix){
  if(!fitsText(node)){node.textContent=suffix.trim();cut=0;if(!fitsText(node))node.textContent=''}
  return chars.slice(cut).join('');
 }
+
+// Priorité à une feuille A4 : mesurer chaque rubrique avec une police adaptative.
+const PRINT_TEXT_SIZES=[12,11.5,11,10.5,10,9.5,9];
+function applyTextSize(text,size){
+ text.style.fontSize=size+'px';
+ text.style.lineHeight=size<=10?'1.12':size<=11?'1.17':'1.22';
+ text.style.padding=size<=10?'2px 4px':'3px 6px';
+}
+function chooseColumnLayout(rows,minimum,capacity,isRight){
+ const texts=rows.map(r=>r.querySelector('.p-section-text'));
+ const sizes=texts.map(()=>PRINT_TEXT_SIZES[0]);
+ const getDesired=(i,size)=>{
+  applyTextSize(texts[i],size);
+  return Math.max(minimum[i],naturalTextHeight(texts[i])+(isRight?17:0)+3);
+ };
+ let desired=texts.map((_,i)=>getDesired(i,sizes[i]));
+ let total=desired.reduce((a,b)=>a+b,0);
+ // Réduire d'abord la rubrique qui économise le plus de place ; conserver les rubriques courtes.
+ while(total>capacity){
+  let candidate=-1,bestSaving=-1,bestHeight=0,bestSize=0;
+  for(let i=0;i<texts.length;i++){
+   const index=PRINT_TEXT_SIZES.indexOf(sizes[i]);if(index===PRINT_TEXT_SIZES.length-1||desired[i]<=minimum[i])continue;
+   const next=PRINT_TEXT_SIZES[index+1],height=getDesired(i,next),saving=desired[i]-height;
+   applyTextSize(texts[i],sizes[i]);
+   if(saving>bestSaving||(saving===bestSaving&&candidate>=0&&desired[i]>desired[candidate])){candidate=i;bestSaving=saving;bestHeight=height;bestSize=next}
+  }
+  if(candidate<0)break;
+  total+=bestHeight-desired[candidate];sizes[candidate]=bestSize;desired[candidate]=bestHeight;applyTextSize(texts[candidate],bestSize);
+ }
+ return {desired,sizes,total};
+}
 function layoutOrganization(sheet){
  const left=sheet.querySelector('.p-left'),right=sheet.querySelector('.p-right'),spill=[];
  for(const col of [left,right]){
   const rows=[...col.querySelectorAll('.p-section')],isRight=col===right;if(!rows.length)continue;
-  const full=Math.floor(col.clientHeight),diagram=isRight?col.querySelector('.p-diagram'):null,minDiagram=diagram?Math.min(205,Math.floor(full*.58)):0;
-  const minimum=rows.map(()=>isRight?39:28),desired=rows.map((r,i)=>{
-    const text=r.querySelector('.p-section-text'),label=r.querySelector('.p-section-label');
-    return Math.max(minimum[i],naturalTextHeight(text)+(isRight?17:Math.max(0,label.scrollHeight-label.clientHeight))+2)
-  });
-  const available=diagram?Math.min(full-minDiagram,desired.reduce((a,b)=>a+b,0)):full;
-  const heights=allocateRows(desired,minimum,Math.max(minimum.reduce((a,b)=>a+b,0),available));
+  const full=Math.floor(col.clientHeight),diagram=isRight?col.querySelector('.p-diagram'):null;
+  const minimum=rows.map(()=>isRight?37:26);
+  let minDiagram=diagram?Math.min(205,Math.floor(full*.58)):0;
+  let capacity=full-minDiagram;
+  let plan=chooseColumnLayout(rows,minimum,capacity,isRight);
+  // Si les variantes occupent beaucoup de place, réduire légèrement le schéma (sans le déformer).
+  if(diagram&&plan.total>capacity){minDiagram=Math.min(minDiagram,Math.floor(full*.44));capacity=full-minDiagram;plan=chooseColumnLayout(rows,minimum,capacity,isRight)}
+  const available=diagram?Math.min(capacity,plan.total):full;
+  const heights=allocateRows(plan.desired,minimum,Math.max(minimum.reduce((a,b)=>a+b,0),available));
   rows.forEach((r,i)=>{r.style.flex='0 0 '+heights[i]+'px';r.style.height=heights[i]+'px';if(!isRight)r.style.gridTemplateRows='minmax(0,1fr)'});
   if(diagram){diagram.style.flex='1 1 0';diagram.style.minHeight=minDiagram+'px'}
+  if(plan.sizes.some(size=>size<12))sheet.classList.add('adaptive-text-sheet');
   rows.forEach(r=>{const n=r.querySelector('.p-section-text'),fullText=n.textContent;const remaining=splitForBox(n,fullText,'\n[Suite dans les pages suivantes]');if(remaining)spill.push({label:r.querySelector('.p-section-label').textContent,text:remaining})});
  }return spill;
 }
@@ -268,8 +302,8 @@ function addContinuation(s,x,i,spill){
 let printBuildFailed=false;
 function fitSheets(){if(printBuildFailed){$('doPrint').disabled=true;return 1}let clipped=0;const root=$('printPages');for(const n of root.querySelectorAll('.fit-text')){n.style.fontSize='';let size=parseFloat(getComputedStyle(n).fontSize);while(!fitsText(n)&&size>8){size-=.3;n.style.fontSize=size+'px'}const bad=!fitsText(n);n.classList.toggle('overflow',bad);if(bad)clipped++}
  for(const n of root.querySelectorAll('.flow-text')){const bad=!fitsText(n);n.classList.toggle('overflow',bad);if(bad)clipped++}
- const extras=root.querySelectorAll('.continuation-sheet').length,pages=root.querySelectorAll('.paper').length;
- $('printWarning').textContent=clipped?'Attention : '+clipped+' zone(s) dépassent encore la place prévue. Vérifie les champs du titre ou les textes signalés.':pages+' page(s) paysage · '+(extras?extras+' page(s) de continuation automatique · ':'')+'Schémas conservés dans leurs proportions d’origine.';
+ const extras=root.querySelectorAll('.continuation-sheet').length,pages=root.querySelectorAll('.paper').length,compact=root.querySelectorAll('.adaptive-text-sheet').length;
+ $('printWarning').textContent=clipped?'Attention : '+clipped+' zone(s) dépassent encore la place prévue. Vérifie les champs du titre ou les textes signalés.':pages+' page(s) paysage · '+(compact?compact+' exercice(s) avec police adaptée · ':'')+(extras?extras+' page(s) de continuation (texte trop long pour une seule page) · ':'')+'Schémas conservés dans leurs proportions d’origine.';
  $('doPrint').disabled=clipped>0;return clipped}
 function resizeSheets(){for(const h of $('printPages').querySelectorAll('.sheet-host')){const scale=Math.min(1,h.clientWidth/1280);h.style.height=720*scale+'px';h.firstChild.style.transform='scale('+scale+')'}fitSheets()}
 function showPrint(s){if(!authorized||!ready)return;const ex=copyExercises(s.exercises);if(!ex.length){toast('Ajoute au moins un exercice dans la fiche avant impression.');return}$('printPages').replaceChildren();$('printPreview').hidden=false;document.body.classList.add('preview-open');$('printPreview').scrollTop=0;printBuildFailed=false;
